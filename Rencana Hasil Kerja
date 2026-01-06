@@ -1,0 +1,212 @@
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
+from docx import Document
+from docx.shared import Pt, Cm
+from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
+import pandas as pd
+import os
+
+class ReportApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Aplikasi Generator Laporan (Word & Excel)")
+        self.root.geometry("900x700")
+
+        # --- Frame Kiri (Input Data) ---
+        self.frame_input = ttk.LabelFrame(root, text="Isi Laporan")
+        self.frame_input.pack(side="left", fill="both", expand=True, padx=10, pady=10)
+
+        # 1. Pendahuluan
+        ttk.Label(self.frame_input, text="1. Pendahuluan:").pack(anchor="w")
+        self.txt_pendahuluan = scrolledtext.ScrolledText(self.frame_input, height=5)
+        self.txt_pendahuluan.pack(fill="x", padx=5, pady=5)
+
+        # 2. Pelaksanaan
+        ttk.Label(self.frame_input, text="2. Pelaksanaan:").pack(anchor="w")
+        self.txt_pelaksanaan = scrolledtext.ScrolledText(self.frame_input, height=10)
+        self.txt_pelaksanaan.pack(fill="both", expand=True, padx=5, pady=5)
+
+        # 3. Kesimpulan
+        ttk.Label(self.frame_input, text="3. Kesimpulan:").pack(anchor="w")
+        self.txt_kesimpulan = scrolledtext.ScrolledText(self.frame_input, height=5)
+        self.txt_kesimpulan.pack(fill="x", padx=5, pady=5)
+
+        # --- Frame Kanan (Pengaturan & Export) ---
+        self.frame_settings = ttk.LabelFrame(root, text="Pengaturan Format")
+        self.frame_settings.pack(side="right", fill="y", padx=10, pady=10)
+
+        # Judul Laporan
+        ttk.Label(self.frame_settings, text="Judul Laporan (Cover):").pack(pady=(10, 0))
+        self.entry_judul = ttk.Entry(self.frame_settings)
+        self.entry_judul.insert(0, "LAPORAN KEGIATAN")
+        self.entry_judul.pack(fill="x", padx=10, pady=5)
+
+        # Font Setting
+        ttk.Label(self.frame_settings, text="Jenis Font:").pack(pady=(10, 0))
+        self.combo_font = ttk.Combobox(self.frame_settings, values=["Times New Roman", "Arial", "Calibri"])
+        self.combo_font.current(0)
+        self.combo_font.pack(padx=10)
+
+        # Font Size
+        ttk.Label(self.frame_settings, text="Ukuran Font:").pack(pady=(10, 0))
+        self.spin_size = ttk.Spinbox(self.frame_settings, from_=8, to=24, width=5)
+        self.spin_size.set(12)
+        self.spin_size.pack(padx=10)
+
+        # Margin (cm)
+        ttk.Label(self.frame_settings, text="Margin (cm):").pack(pady=(10, 0))
+        self.spin_margin = ttk.Spinbox(self.frame_settings, from_=1.0, to=5.0, increment=0.1, width=5)
+        self.spin_margin.set(2.54)
+        self.spin_margin.pack(padx=10)
+
+        # Spasi Baris
+        ttk.Label(self.frame_settings, text="Line Spacing:").pack(pady=(10, 0))
+        self.spin_space = ttk.Spinbox(self.frame_settings, from_=1.0, to=3.0, increment=0.15, width=5)
+        self.spin_space.set(1.5)
+        self.spin_space.pack(padx=10)
+
+        # Tombol Action
+        ttk.Separator(self.frame_settings, orient="horizontal").pack(fill="x", pady=20)
+        
+        self.btn_word = ttk.Button(self.frame_settings, text="Export ke MS Word", command=self.export_word)
+        self.btn_word.pack(fill="x", padx=10, pady=5)
+
+        self.btn_excel = ttk.Button(self.frame_settings, text="Export ke Excel", command=self.export_excel)
+        self.btn_excel.pack(fill="x", padx=10, pady=5)
+
+        self.btn_clear = ttk.Button(self.frame_settings, text="Bersihkan Form", command=self.clear_form)
+        self.btn_clear.pack(fill="x", padx=10, pady=20)
+
+    def get_data(self):
+        return {
+            "judul": self.entry_judul.get(),
+            "pendahuluan": self.txt_pendahuluan.get("1.0", tk.END).strip(),
+            "pelaksanaan": self.txt_pelaksanaan.get("1.0", tk.END).strip(),
+            "kesimpulan": self.txt_kesimpulan.get("1.0", tk.END).strip(),
+            "font_name": self.combo_font.get(),
+            "font_size": int(self.spin_size.get()),
+            "margin": float(self.spin_margin.get()),
+            "spacing": float(self.spin_space.get())
+        }
+
+    def export_word(self):
+        data = self.get_data()
+        file_path = filedialog.asksaveasfilename(defaultextension=".docx", filetypes=[("Word Document", "*.docx")])
+        
+        if not file_path:
+            return
+
+        try:
+            doc = Document()
+            
+            # --- Pengaturan Halaman (Margin) ---
+            section = doc.sections[0]
+            section.top_margin = Cm(data['margin'])
+            section.bottom_margin = Cm(data['margin'])
+            section.left_margin = Cm(data['margin'])
+            section.right_margin = Cm(data['margin'])
+
+            # --- Gaya Font Global (Normal) ---
+            style = doc.styles['Normal']
+            font = style.font
+            font.name = data['font_name']
+            font.size = Pt(data['font_size'])
+            
+            # --- 1. COVER / BORDER SECTION ---
+            # Kita buat judul besar sebagai representasi "Border/Cover"
+            title_para = doc.add_paragraph(data['judul'])
+            title_para.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+            title_run = title_para.runs[0]
+            title_run.bold = True
+            title_run.font.size = Pt(data['font_size'] + 4)
+            doc.add_page_break()
+
+            # Fungsi helper untuk menambah section
+            def add_section_content(header_text, content_text):
+                h = doc.add_heading(header_text, level=1)
+                # Set heading font
+                for run in h.runs:
+                    run.font.name = data['font_name']
+                    run.font.color.rgb = None # Reset color to auto (black usually)
+                
+                p = doc.add_paragraph(content_text)
+                p.paragraph_format.line_spacing = data['spacing']
+                p.paragraph_format.alignment = WD_PARAGRAPH_ALIGNMENT.JUSTIFY
+
+            # --- 2. PENDAHULUAN ---
+            add_section_content("I. PENDAHULUAN", data['pendahuluan'])
+
+            # --- 3. PELAKSANAAN ---
+            add_section_content("II. PELAKSANAAN", data['pelaksanaan'])
+
+            # --- 4. KESIMPULAN ---
+            add_section_content("III. KESIMPULAN", data['kesimpulan'])
+
+            doc.save(file_path)
+            messagebox.showinfo("Sukses", "Laporan berhasil diexport ke Word!")
+
+        except Exception as e:
+            messagebox.showerror("Error", f"Terjadi kesalahan: {e}")
+
+    def export_excel(self):
+        data = self.get_data()
+        file_path = filedialog.asksaveasfilename(defaultextension=".xlsx", filetypes=[("Excel File", "*.xlsx")])
+        
+        if not file_path:
+            return
+
+        try:
+            # Membuat DataFrame untuk Excel
+            # Format tabel sederhana: Bagian | Isi
+            excel_data = {
+                "Bagian": ["COVER/JUDUL", "PENDAHULUAN", "PELAKSANAAN", "KESIMPULAN"],
+                "Isi Laporan": [
+                    data['judul'],
+                    data['pendahuluan'],
+                    data['pelaksanaan'],
+                    data['kesimpulan']
+                ]
+            }
+            
+            df = pd.DataFrame(excel_data)
+            
+            # Export ke Excel
+            with pd.ExcelWriter(file_path, engine='openpyxl') as writer:
+                df.to_excel(writer, index=False, sheet_name='Laporan')
+                
+                # Akses workbook untuk formatting sederhana
+                worksheet = writer.sheets['Laporan']
+                
+                # Mengatur lebar kolom agar rapi
+                worksheet.column_dimensions['A'].width = 20
+                worksheet.column_dimensions['B'].width = 80
+                
+                # Mengatur wrap text untuk kolom isi
+                from openpyxl.styles import Alignment, Font
+                
+                # Style Font sesuai input user
+                user_font = Font(name=data['font_name'], size=data['font_size'])
+                
+                for row in worksheet.iter_rows():
+                    for cell in row:
+                        cell.font = user_font
+                        cell.alignment = Alignment(wrap_text=True, vertical='top')
+
+            messagebox.showinfo("Sukses", "Laporan berhasil diexport ke Excel!")
+
+        except Exception as e:
+            messagebox.showerror("Error", f"Terjadi kesalahan: {e}")
+
+    def clear_form(self):
+        self.txt_pendahuluan.delete("1.0", tk.END)
+        self.txt_pelaksanaan.delete("1.0", tk.END)
+        self.txt_kesimpulan.delete("1.0", tk.END)
+        self.entry_judul.delete(0, tk.END)
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    # Mengatur tema agar terlihat lebih modern (opsional)
+    style = ttk.Style()
+    style.theme_use('clam') 
+    app = ReportApp(root)
+    root.mainloop()
